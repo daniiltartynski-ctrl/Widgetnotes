@@ -25,7 +25,7 @@ jobs:
           java-version: '17'
 
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
 
       - name: Install Android SDK packages
         run: |
@@ -465,7 +465,7 @@ jobs:
               private static String countdownText(String value, boolean english) {
                   if (value.isEmpty()) {
                   return english ? "Set a target date in the app" :
-                          "Укажи дату в приложении";,
+                          "Укажи дату в приложении";
                   }
                   try {
                       SimpleDateFormat format = new SimpleDateFormat(
