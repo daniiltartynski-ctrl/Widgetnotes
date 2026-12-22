@@ -6,6 +6,7 @@ on:
   push:
     branches:
       - main
+      - master
 
 permissions:
   contents: read
@@ -24,14 +25,24 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Accept Android licenses
+      - name: Locate Android SDK
         shell: bash
         run: |
-          yes | sdkmanager --licenses || true
-          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          echo "ANDROID_HOME=${ANDROID_HOME:-/usr/local/lib/android/sdk}" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}" >> "$GITHUB_ENV"
+
+      - name: Install Android SDK packages
+        shell: bash
+        run: |
+          set -e
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$(find "$SDK/cmdline-tools" -type f -name sdkmanager 2>/dev/null | sort -V | tail -n 1)"
+          if [ -z "$SDKMANAGER" ]; then
+            echo "sdkmanager was not found in $SDK/cmdline-tools"
+            exit 1
+          fi
+          yes | "$SDKMANAGER" --licenses || true
+          "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -41,10 +52,12 @@ jobs:
       - name: Create Android project
         shell: bash
         run: |
-          mkdir -p app/src/main/java/com/example/widgetnotes
+          set -e
+
+          mkdir -p app/src/main/java/com/widgetnotes
           mkdir -p app/src/main/res/layout
           mkdir -p app/src/main/res/xml
-          mkdir -p app/src/main/res/values
+          mkdir -p app/src/main/res/drawable
 
           cat > settings.gradle.kts <<'EOF'
           pluginManagement {
@@ -54,7 +67,6 @@ jobs:
                   gradlePluginPortal()
               }
           }
-
           dependencyResolutionManagement {
               repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
               repositories {
@@ -62,7 +74,6 @@ jobs:
                   mavenCentral()
               }
           }
-
           rootProject.name = "WidgetNotes"
           include(":app")
           EOF
@@ -70,440 +81,390 @@ jobs:
           cat > build.gradle.kts <<'EOF'
           plugins {
               id("com.android.application") version "8.7.3" apply false
-              id("org.jetbrains.kotlin.android") version "2.0.21" apply false
           }
           EOF
 
           cat > gradle.properties <<'EOF'
-          android.useAndroidX=true
           org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          android.nonTransitiveRClass=true
           EOF
 
           cat > app/build.gradle.kts <<'EOF'
           plugins {
               id("com.android.application")
-              id("org.jetbrains.kotlin.android")
           }
 
           android {
-              namespace = "com.example.widgetnotes"
+              namespace = "com.widgetnotes"
               compileSdk = 35
 
               defaultConfig {
-                  applicationId = "com.example.widgetnotes"
+                  applicationId = "com.widgetnotes"
                   minSdk = 26
                   targetSdk = 35
                   versionCode = 1
                   versionName = "1.0"
+              }
+
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
               }
           }
           EOF
 
           cat > app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-
               <application
-                  android:theme="@android:style/Theme.Material.Light.NoActionBar"
-                  android:label="Widget Notes">
+                  android:allowBackup="true"
+                  android:label="WidgetNotes"
+                  android:theme="@android:style/Theme.Material.Light.NoActionBar">
 
                   <activity
                       android:name=".MainActivity"
                       android:exported="true">
                       <intent-filter>
-                          <action android:name="android.intent.action.MAIN"/>
-                          <category android:name="android.intent.category.LAUNCHER"/>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
                       </intent-filter>
                   </activity>
 
                   <receiver
                       android:name=".NotesWidgetProvider"
-                      android:exported="true"
-                      android:label="Widget Notes">
-
+                      android:exported="true">
                       <intent-filter>
-                          <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
-                          <action android:name="com.example.widgetnotes.NEXT"/>
-                          <action android:name="com.example.widgetnotes.PREV"/>
+                          <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                          <action android:name="com.widgetnotes.NEXT" />
+                          <action android:name="com.widgetnotes.PREV" />
                       </intent-filter>
-
                       <meta-data
                           android:name="android.appwidget.provider"
-                          android:resource="@xml/widget_info"/>
+                          android:resource="@xml/widget_info" />
                   </receiver>
-
               </application>
           </manifest>
-          EOF
-
-          cat > app/src/main/res/values/strings.xml <<'EOF'
-          <resources>
-              <string name="app_name">Widget Notes</string>
-          </resources>
           EOF
 
           cat > app/src/main/res/xml/widget_info.xml <<'EOF'
           <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
               android:minWidth="180dp"
               android:minHeight="110dp"
-              android:initialLayout="@layout/widget_notes"
               android:updatePeriodMillis="0"
+              android:initialLayout="@layout/widget_notes"
               android:resizeMode="horizontal|vertical"
-              android:widgetCategory="home_screen"/>
+              android:widgetCategory="home_screen" />
           EOF
 
           cat > app/src/main/res/layout/widget_notes.xml <<'EOF'
           <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-              android:id="@+id/widget_root"
               android:layout_width="match_parent"
               android:layout_height="match_parent"
               android:orientation="vertical"
               android:padding="12dp"
-              android:background="#F2F2F2">
+              android:background="#FFF4F4F4">
 
               <TextView
                   android:id="@+id/widget_title"
                   android:layout_width="match_parent"
                   android:layout_height="wrap_content"
-                  android:text="Мои заметки"
-                  android:textColor="#777777"
-                  android:textSize="12sp"/>
+                  android:text="WidgetNotes"
+                  android:textColor="#FF202020"
+                  android:textStyle="bold"
+                  android:textSize="16sp"
+                  android:maxLines="1" />
 
               <TextView
-                  android:id="@+id/widget_body"
+                  android:id="@+id/widget_text"
                   android:layout_width="match_parent"
                   android:layout_height="0dp"
                   android:layout_weight="1"
+                  android:text="Your note"
+                  android:textColor="#FF303030"
+                  android:textSize="14sp"
                   android:gravity="center_vertical"
-                  android:text="Добавьте заметку"
-                  android:textColor="#171717"
-                  android:textSize="17sp"
-                  android:maxLines="5"/>
+                  android:maxLines="5" />
 
               <LinearLayout
                   android:layout_width="match_parent"
                   android:layout_height="wrap_content"
-                  android:gravity="end|center_vertical">
+                  android:orientation="horizontal"
+                  android:gravity="center">
 
                   <Button
                       android:id="@+id/widget_prev"
-                      android:layout_width="44dp"
+                      android:layout_width="0dp"
                       android:layout_height="40dp"
-                      android:minWidth="0dp"
-                      android:text="‹"/>
-
-                  <TextView
-                      android:id="@+id/widget_counter"
-                      android:layout_width="wrap_content"
-                      android:layout_height="wrap_content"
-                      android:padding="8dp"
-                      android:text="1/1"
-                      android:textColor="#777777"/>
+                      android:layout_weight="1"
+                      android:text="‹" />
 
                   <Button
                       android:id="@+id/widget_next"
-                      android:layout_width="44dp"
+                      android:layout_width="0dp"
                       android:layout_height="40dp"
-                      android:minWidth="0dp"
-                      android:text="›"/>
-
+                      android:layout_weight="1"
+                      android:text="›" />
               </LinearLayout>
           </LinearLayout>
           EOF
 
-          cat > app/src/main/java/com/example/widgetnotes/MainActivity.kt <<'EOF'
-          package com.example.widgetnotes
+          cat > app/src/main/java/com/widgetnotes/MainActivity.java <<'EOF'
+          package com.widgetnotes;
 
-          import android.app.Activity
-          import android.appwidget.AppWidgetManager
-          import android.content.ComponentName
-          import android.content.Context
-          import android.os.Bundle
-          import android.widget.*
+          import android.app.Activity;
+          import android.appwidget.AppWidgetManager;
+          import android.content.ComponentName;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.content.SharedPreferences;
+          import android.graphics.Color;
+          import android.os.Bundle;
+          import android.view.View;
+          import android.widget.ArrayAdapter;
+          import android.widget.Button;
+          import android.widget.EditText;
+          import android.widget.LinearLayout;
+          import android.widget.Spinner;
+          import android.widget.TextView;
+          import android.widget.Toast;
+          import java.util.ArrayList;
+          import java.util.List;
 
-          class MainActivity : Activity() {
+          public class MainActivity extends Activity {
+              private SharedPreferences prefs;
+              private EditText notesInput;
+              private EditText dateInput;
+              private Spinner languageSpinner;
+              private Spinner modeSpinner;
+              private TextView heading;
+              private Button saveButton;
+              private Button languageLabel;
+              private String language = "ru";
 
-              private val prefs by lazy {
-                  getSharedPreferences("notes", Context.MODE_PRIVATE)
+              private String tr(String ru, String en) {
+                  return language.equals("en") ? en : ru;
               }
 
-              override fun onCreate(savedInstanceState: Bundle?) {
-                  super.onCreate(savedInstanceState)
-
-                  val layout = LinearLayout(this).apply {
-                      orientation = LinearLayout.VERTICAL
-                      setPadding(24, 28, 24, 24)
-                  }
-
-                  val heading = TextView(this).apply {
-                      text = "Widget Notes"
-                      textSize = 28f
-                      setTextColor(0xFF171717.toInt())
-                  }
-
-                  val title = EditText(this).apply {
-                      hint = "Название заметки"
-                      setText(prefs.getString("title", "Мои заметки"))
-                  }
-
-                  val body = EditText(this).apply {
-                      hint = "Каждая строка — отдельная заметка"
-                      minLines = 5
-                      gravity = 48
-                      setText(prefs.getString("body", ""))
-                  }
-
-                  val mode = Spinner(this).apply {
-                      adapter = ArrayAdapter(
-                          this@MainActivity,
-                          android.R.layout.simple_spinner_dropdown_item,
-                          listOf("Одна заметка", "Обратный отсчёт")
-                      )
-                      setSelection(prefs.getInt("mode", 0))
-                  }
-
-                  val date = EditText(this).apply {
-                      hint = "2027-01-01 12:00"
-                      setText(prefs.getString("target", ""))
-                  }
-
-                  val save = Button(this).apply {
-                      text = "Сохранить"
-
-                      setOnClickListener {
-                          prefs.edit()
-                              .putString("title", title.text.toString())
-                              .putString("body", body.text.toString())
-                              .putInt("mode", mode.selectedItemPosition)
-                              .putString("target", date.text.toString())
-                              .apply()
-
-                          val manager = AppWidgetManager.getInstance(this@MainActivity)
-
-                          val ids = manager.getAppWidgetIds(
-                              ComponentName(
-                                  this@MainActivity,
-                                  NotesWidgetProvider::class.java
-                              )
-                          )
-
-                          NotesWidgetProvider.updateAll(
-                              this@MainActivity,
-                              manager,
-                              ids
-                          )
-
-                          Toast.makeText(
-                              this@MainActivity,
-                              "Заметки сохранены",
-                              Toast.LENGTH_SHORT
-                          ).show()
-                      }
-                  }
-
-                  layout.addView(heading)
-                  layout.addView(title)
-                  layout.addView(body)
-                  layout.addView(TextView(this).apply {
-                      text = "Режим виджета"
-                  })
-                  layout.addView(mode)
-                  layout.addView(date)
-                  layout.addView(save)
-
-                  setContentView(ScrollView(this).apply {
-                      addView(layout)
-                  })
-              }
-          }
-          EOF
-
-          cat > app/src/main/java/com/example/widgetnotes/NotesWidgetProvider.kt <<'EOF'
-          package com.example.widgetnotes
-
-          import android.app.PendingIntent
-          import android.appwidget.AppWidgetManager
-          import android.appwidget.AppWidgetProvider
-          import android.content.ComponentName
-          import android.content.Context
-          import android.content.Intent
-          import android.widget.RemoteViews
-          import java.text.SimpleDateFormat
-          import java.util.Date
-          import java.util.Locale
-          import java.util.concurrent.TimeUnit
-
-          class NotesWidgetProvider : AppWidgetProvider() {
-
-              override fun onUpdate(
-                  context: Context,
-                  manager: AppWidgetManager,
-                  ids: IntArray
-              ) {
-                  updateAll(context, manager, ids)
+              @Override
+              protected void onCreate(Bundle state) {
+                  super.onCreate(state);
+                  prefs = getSharedPreferences("widgetnotes", MODE_PRIVATE);
+                  language = prefs.getString("language", "ru");
+                  buildScreen();
               }
 
-              override fun onReceive(context: Context, intent: Intent) {
-                  super.onReceive(context, intent)
+              private void buildScreen() {
+                  LinearLayout root = new LinearLayout(this);
+                  root.setOrientation(LinearLayout.VERTICAL);
+                  root.setPadding(22, 24, 22, 20);
+                  root.setBackgroundColor(Color.WHITE);
 
-                  if (intent.action == NEXT || intent.action == PREV) {
-                      val prefs = context.getSharedPreferences(
-                          "notes",
-                          Context.MODE_PRIVATE
-                      )
+                  heading = new TextView(this);
+                  heading.setTextSize(25);
+                  heading.setTextColor(Color.BLACK);
+                  heading.setText("WidgetNotes");
+                  root.addView(heading);
 
-                      val notes = prefs.getString("body", "").orEmpty()
-                          .lines()
-                          .filter { it.isNotBlank() }
+                  TextView langTitle = new TextView(this);
+                  langTitle.setTextColor(Color.DKGRAY);
+                  langTitle.setText(tr("Язык интерфейса", "Interface language"));
+                  root.addView(langTitle);
 
-                      val count = notes.size.coerceAtLeast(1)
-                      val old = prefs.getInt("index", 0)
+                  languageSpinner = new Spinner(this);
+                  String[] languages = {"Русский", "English"};
+                  ArrayAdapter<String> langAdapter = new ArrayAdapter<>(
+                      this, android.R.layout.simple_spinner_item, languages);
+                  langAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+                  languageSpinner.setAdapter(langAdapter);
+                  languageSpinner.setSelection(language.equals("en") ? 1 : 0);
+                  root.addView(languageSpinner);
 
-                      val next = if (intent.action == NEXT) {
-                          (old + 1) % count
-                      } else {
-                          (old - 1 + count) % count
-                      }
+                  TextView modeTitle = new TextView(this);
+                  modeTitle.setTextColor(Color.DKGRAY);
+                  modeTitle.setText(tr("Режим виджета", "Widget mode"));
+                  root.addView(modeTitle);
 
-                      prefs.edit().putInt("index", next).apply()
+                  modeSpinner = new Spinner(this);
+                  String[] modes = {
+                      tr("Заметки", "Notes"),
+                      tr("Обратный отсчёт", "Countdown")
+                  };
+                  ArrayAdapter<String> modeAdapter = new ArrayAdapter<>(
+                      this, android.R.layout.simple_spinner_item, modes);
+                  modeAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+                  modeSpinner.setAdapter(modeAdapter);
+                  modeSpinner.setSelection(prefs.getString("mode", "notes").equals("countdown") ? 1 : 0);
+                  root.addView(modeSpinner);
 
-                      val manager = AppWidgetManager.getInstance(context)
-                      val ids = manager.getAppWidgetIds(
-                          ComponentName(context, NotesWidgetProvider::class.java)
-                      )
+                  TextView notesLabel = new TextView(this);
+                  notesLabel.setTextColor(Color.DKGRAY);
+                  notesLabel.setText(tr(
+                      "Заметки (каждая строка — отдельная заметка)",
+                      "Notes (one note per line)"));
+                  root.addView(notesLabel);
 
-                      updateAll(context, manager, ids)
-                  }
-              }
+                  notesInput = new EditText(this);
+                  notesInput.setMinLines(5);
+                  notesInput.setGravity(android.view.Gravity.TOP);
+                  notesInput.setHint(tr("Напиши заметки здесь", "Write your notes here"));
+                  notesInput.setText(prefs.getString("notes", ""));
+                  root.addView(notesInput, new LinearLayout.LayoutParams(
+                      LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
 
-              companion object {
-                  const val NEXT = "com.example.widgetnotes.NEXT"
-                  const val PREV = "com.example.widgetnotes.PREV"
+                  TextView dateLabel = new TextView(this);
+                  dateLabel.setTextColor(Color.DKGRAY);
+                  dateLabel.setText(tr(
+                      "Дата отсчёта (ГГГГ-ММ-ДД ЧЧ:ММ)",
+                      "Countdown date (YYYY-MM-DD HH:MM)"));
+                  root.addView(dateLabel);
 
-                  fun updateAll(
-                      context: Context,
-                      manager: AppWidgetManager,
-                      ids: IntArray
-                  ) {
-                      val prefs = context.getSharedPreferences(
-                          "notes",
-                          Context.MODE_PRIVATE
-                      )
+                  dateInput = new EditText(this);
+                  dateInput.setSingleLine(true);
+                  dateInput.setHint("2027-01-01 12:00");
+                  dateInput.setText(prefs.getString("countdown_date", ""));
+                  root.addView(dateInput);
 
-                      val title = prefs.getString(
-                          "title",
-                          "Мои заметки"
-                      ).orEmpty()
+                  saveButton = new Button(this);
+                  saveButton.setText(tr("Сохранить", "Save"));
+                  root.addView(saveButton);
 
-                      val notes = prefs.getString("body", "").orEmpty()
-                          .lines()
-                          .filter { it.isNotBlank() }
+                  setContentView(root);
 
-                      val index = if (notes.isEmpty()) 0 else
-                          prefs.getInt("index", 0).coerceIn(0, notes.lastIndex)
-
-                      val mode = prefs.getInt("mode", 0)
-
-                      val content = if (mode == 1) {
-                          countdown(prefs.getString("target", "").orEmpty())
-                      } else {
-                          notes.getOrNull(index) ?: "Добавьте заметку"
-                      }
-
-                      ids.forEach { id ->
-                          val views = RemoteViews(
-                              context.packageName,
-                              R.layout.widget_notes
-                          )
-
-                          views.setTextViewText(R.id.widget_title, title)
-                          views.setTextViewText(R.id.widget_body, content)
-
-                          views.setTextViewText(
-                              R.id.widget_counter,
-                              if (mode == 1) "" else
-                                  "${if (notes.isEmpty()) 0 else index + 1}/${notes.size}"
-                          )
-
-                          views.setOnClickPendingIntent(
-                              R.id.widget_next,
-                              action(context, NEXT, id * 2 + 1)
-                          )
-
-                          views.setOnClickPendingIntent(
-                              R.id.widget_prev,
-                              action(context, PREV, id * 2)
-                          )
-
-                          val open = Intent(context, MainActivity::class.java)
-
-                          val openPending = PendingIntent.getActivity(
-                              context,
-                              id + 1000,
-                              open,
-                              PendingIntent.FLAG_UPDATE_CURRENT or
-                                  PendingIntent.FLAG_IMMUTABLE
-                          )
-
-                          views.setOnClickPendingIntent(
-                              R.id.widget_root,
-                              openPending
-                          )
-
-                          manager.updateAppWidget(id, views)
-                      }
-                  }
-
-                  private fun action(
-                      context: Context,
-                      name: String,
-                      request: Int
-                  ): PendingIntent {
-                      val intent = Intent(context, NotesWidgetProvider::class.java)
-                          .setAction(name)
-
-                      return PendingIntent.getBroadcast(
-                          context,
-                          request,
-                          intent,
-                          PendingIntent.FLAG_UPDATE_CURRENT or
-                              PendingIntent.FLAG_IMMUTABLE
-                      )
-                  }
-
-                  private fun countdown(value: String): String {
-                      return try {
-                          val format = SimpleDateFormat(
-                              "yyyy-MM-dd HH:mm",
-                              Locale.getDefault()
-                          )
-
-                          val target = format.parse(value)!!.time
-                          val difference = target - Date().time
-
-                          if (difference <= 0) {
-                              "Событие наступило!"
-                          } else {
-                              val days = TimeUnit.MILLISECONDS.toDays(difference)
-                              val hours = TimeUnit.MILLISECONDS.toHours(difference) % 24
-                              val minutes = TimeUnit.MILLISECONDS.toMinutes(difference) % 60
-
-                              "$days дн. $hours ч. $minutes мин."
+                  languageSpinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+                      @Override
+                      public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) {
+                          String newLanguage = position == 1 ? "en" : "ru";
+                          if (!newLanguage.equals(language)) {
+                              language = newLanguage;
+                              prefs.edit().putString("language", language).apply();
+                              buildScreen();
                           }
-                      } catch (e: Exception) {
-                          "Укажи дату ГГГГ-ММ-ДД ЧЧ:ММ"
                       }
-                  }
+                      @Override
+                      public void onNothingSelected(android.widget.AdapterView<?> parent) {}
+                  });
+
+                  saveButton.setOnClickListener(v -> saveData());
+              }
+
+              private void saveData() {
+                  String mode = modeSpinner.getSelectedItemPosition() == 1 ? "countdown" : "notes";
+                  prefs.edit()
+                      .putString("notes", notesInput.getText().toString())
+                      .putString("mode", mode)
+                      .putString("countdown_date", dateInput.getText().toString().trim())
+                      .putString("language", language)
+                      .putInt("current_index", 0)
+                      .apply();
+
+                  Intent update = new Intent(this, NotesWidgetProvider.class);
+                  update.setAction(AppWidgetManager.ACTION_APPWIDGET_UPDATE);
+                  int[] ids = AppWidgetManager.getInstance(this)
+                      .getAppWidgetIds(new ComponentName(this, NotesWidgetProvider.class));
+                  update.putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids);
+                  sendBroadcast(update);
+
+                  Toast.makeText(this, tr("Сохранено", "Saved"), Toast.LENGTH_SHORT).show();
               }
           }
           EOF
 
-      - name: Build APK
-        run: gradle --no-daemon assembleDebug
+          cat > app/src/main/java/com/widgetnotes/NotesWidgetProvider.java <<'EOF'
+          package com.widgetnotes;
 
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: WidgetNotes-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          
+          import android.app.PendingIntent;
+          import android.appwidget.AppWidgetManager;
+          import android.appwidget.AppWidgetProvider;
+          import android.content.ComponentName;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.content.SharedPreferences;
+          import android.widget.RemoteViews;
+          import java.text.SimpleDateFormat;
+          import java.util.Date;
+          import java.util.Locale;
+
+          public class NotesWidgetProvider extends AppWidgetProvider {
+              public static final String NEXT = "com.widgetnotes.NEXT";
+              public static final String PREV = "com.widgetnotes.PREV";
+
+              @Override
+              public void onReceive(Context context, Intent intent) {
+                  super.onReceive(context, intent);
+                  if (intent == null || intent.getAction() == null) return;
+
+                  if (NEXT.equals(intent.getAction()) || PREV.equals(intent.getAction())) {
+                      SharedPreferences p = context.getSharedPreferences("widgetnotes", Context.MODE_PRIVATE);
+                      String[] notes = p.getString("notes", "").split("\\n");
+                      int count = notes.length;
+                      int index = p.getInt("current_index", 0);
+                      if (count > 0) {
+                          if (NEXT.equals(intent.getAction())) index = (index + 1) % count;
+                          else index = (index - 1 + count) % count;
+                          p.edit().putInt("current_index", index).apply();
+                      }
+                      updateAll(context);
+                  }
+              }
+
+              @Override
+              public void onUpdate(Context context, AppWidgetManager manager, int[] ids) {
+                  for (int id : ids) updateOne(context, manager, id);
+              }
+
+              public static void updateAll(Context context) {
+                  AppWidgetManager manager = AppWidgetManager.getInstance(context);
+                  int[] ids = manager.getAppWidgetIds(new ComponentName(context, NotesWidgetProvider.class));
+                  for (int id : ids) updateOne(context, manager, id);
+              }
+
+              private static PendingIntent actionIntent(Context context, String action, int requestCode) {
+                  Intent intent = new Intent(context, NotesWidgetProvider.class);
+                  intent.setAction(action);
+                  return PendingIntent.getBroadcast(
+                      context, requestCode, intent,
+                      PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+              }
+
+              private static void updateOne(Context context, AppWidgetManager manager, int id) {
+                  SharedPreferences p = context.getSharedPreferences("widgetnotes", Context.MODE_PRIVATE);
+                  String lang = p.getString("language", "ru");
+                  boolean en = lang.equals("en");
+                  String mode = p.getString("mode", "notes");
+                  String[] notes = p.getString("notes", "").split("\\n");
+                  int index = p.getInt("current_index", 0);
+                  if (index < 0 || index >= notes.length) index = 0;
+
+                  RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_notes);
+                  views.setTextViewText(R.id.widget_title, "WidgetNotes");
+
+                  String text;
+                  if ("countdown".equals(mode)) {
+                      String dateText = p.getString("countdown_date", "");
+                      try {
+                          SimpleDateFormat format = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US);
+                          Date target = format.parse(dateText);
+                          long diff = target.getTime() - System.currentTimeMillis();
+                          if (diff <= 0) {
+                              text = en ? "Time is up!" : "Время вышло!";
+                          } else {
+                              long days = diff / 86400000L;
+                              long hours = (diff % 86400000L) / 3600000L;
+                              long minutes = (diff % 3600000L) / 60000L;
+                              text = en
+                                  ? days + " days " + hours + " hours " + minutes + " min"
+                                  : days + " дн. " + hours + " ч. " + minutes + " мин.";
+                          }
+                      } catch (Exception e) {
+                          text = en ? "Set a valid date in the app" : "Укажи дату в приложении";
+                      }
+                  } else {
+                      text = notes.length > 0 && !notes[index].trim().isEmpty()
+                          ? notes[index].trim()
+                          : (en ? "Open the app and add a note" : "Открой приложение и добавь заметку");
+                  }
+
+                  views.setTextViewText(R.id.widget_text, text);
+                  views.setTextViewText(R.id.widget_prev, en ? "Prev" : "Назад");
+                  views.setTextViewText(R.id.widget_next, en ? "Next" : "Далее");
+                  views.setOnClickPendingIntent(R.id.widget_prev, actionIntent(c
