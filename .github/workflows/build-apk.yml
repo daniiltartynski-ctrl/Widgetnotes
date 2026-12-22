@@ -1,3 +1,4 @@
+
 name: Build Android APK
 
 on:
@@ -22,8 +23,12 @@ jobs:
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
-        with:
-          accept-android-sdk-licenses: true
+
+      - name: Accept Android licenses
+        shell: bash
+        run: |
+          yes | sdkmanager --licenses
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -101,12 +106,10 @@ jobs:
                   <activity
                       android:name=".MainActivity"
                       android:exported="true">
-
                       <intent-filter>
                           <action android:name="android.intent.action.MAIN"/>
                           <category android:name="android.intent.category.LAUNCHER"/>
                       </intent-filter>
-
                   </activity>
 
                   <receiver
@@ -123,7 +126,6 @@ jobs:
                       <meta-data
                           android:name="android.appwidget.provider"
                           android:resource="@xml/widget_info"/>
-
                   </receiver>
 
               </application>
@@ -501,3 +503,4 @@ jobs:
           name: WidgetNotes-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+          
