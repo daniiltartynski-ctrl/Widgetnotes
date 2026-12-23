@@ -571,6 +571,154 @@ jobs:
           }
           }      
           EOF
+          
+          cat > app/src/main/java/com/widgetnotes/NotesWidgetProvider.java <<'EOF'
+          package com.widgetnotes;
+
+          import android.appwidget.AppWidgetManager;
+          import android.appwidget.AppWidgetProvider;
+          import android.content.ComponentName;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.widget.RemoteViews;
+          import android.app.PendingIntent;
+          import java.util.ArrayList;
+          import java.util.Collections;
+          import java.util.Set;
+
+          public class NotesWidgetProvider extends AppWidgetProvider {
+
+              static String[] getNotes(Context c) {
+                  Set<String> saved = c.getSharedPreferences(
+                      "widgetnotes", Context.MODE_PRIVATE
+                  ).getStringSet("notes", null);
+
+                  ArrayList<String> result = new ArrayList<>();
+
+                  if (saved != null) {
+                      ArrayList<String> sorted = new ArrayList<>(saved);
+                      Collections.sort(sorted);
+
+                      for (String s : sorted) {
+                          int p = s.indexOf("|");
+                          if (p >= 0) result.add(s.substring(p + 1));
+                      }
+                  }
+
+                  if (result.isEmpty()) {
+                      result.add("Welcome to WidgetNotes");
+                  }
+
+                  return result.toArray(new String[0]);
+              }
+
+              static void updateAll(Context c) {
+                  AppWidgetManager manager =
+                      AppWidgetManager.getInstance(c);
+
+                  int[] ids = manager.getAppWidgetIds(
+                      new ComponentName(c, NotesWidgetProvider.class)
+                  );
+
+                  for (int id : ids) {
+                      update(c, manager, id);
+                  }
+              }
+
+              static void update(Context c,
+                                 AppWidgetManager manager, int id) {
+                  String[] notes = getNotes(c);
+
+                  android.content.SharedPreferences p =
+                      c.getSharedPreferences(
+                          "widgetnotes", Context.MODE_PRIVATE
+                      );
+
+                  int index = p.getInt("widget_index", 0);
+                  index = Math.max(0, Math.min(index, notes.length - 1));
+
+                  RemoteViews v = new RemoteViews(
+                      c.getPackageName(), R.layout.widget_notes
+                  );
+
+                  v.setTextViewText(R.id.widget_text, notes[index]);
+                  v.setTextViewText(
+                      R.id.widget_counter,
+                      (index + 1) + " / " + notes.length
+                  );
+
+                  int bg = p.getInt("widget_bg", 0xfff2f2f2);
+                  int fg = p.getInt("widget_text_color", 0xff171717);
+
+                  v.setInt(R.id.widget_title,
+                      "setBackgroundColor", bg);
+                  v.setInt(R.id.widget_text,
+                      "setTextColor", fg);
+                  v.setInt(R.id.widget_title,
+                      "setTextColor", fg);
+
+                  Intent prev = new Intent(c, NotesWidgetProvider.class);
+                  prev.setAction("PREV");
+
+                  Intent next = new Intent(c, NotesWidgetProvider.class);
+                  next.setAction("NEXT");
+
+                  int flags = PendingIntent.FLAG_UPDATE_CURRENT |
+                      PendingIntent.FLAG_IMMUTABLE;
+
+                  v.setOnClickPendingIntent(
+                      R.id.widget_prev,
+                      PendingIntent.getBroadcast(c, id * 2, prev, flags)
+                  );
+
+                  v.setOnClickPendingIntent(
+                      R.id.widget_next,
+                      PendingIntent.getBroadcast(c, id * 2 + 1, next, flags)
+                  );
+
+                  Intent open = new Intent(c, MainActivity.class);
+
+                  v.setOnClickPendingIntent(
+                      R.id.widget_text,
+                      PendingIntent.getActivity(c, id, open, flags)
+                  );
+
+                  manager.updateAppWidget(id, v);
+              }
+
+              @Override
+              public void onUpdate(Context c,
+                                  AppWidgetManager manager, int[] ids) {
+                  for (int id : ids) update(c, manager, id);
+              }
+
+              @Override
+              public void onReceive(Context c, Intent intent) {
+                  super.onReceive(c, intent);
+
+                  String action = intent.getAction();
+
+                  if ("PREV".equals(action) || "NEXT".equals(action)) {
+                      android.content.SharedPreferences p =
+                          c.getSharedPreferences(
+                              "widgetnotes", Context.MODE_PRIVATE
+                          );
+
+                      String[] notes = getNotes(c);
+                      int index = p.getInt("widget_index", 0);
+
+                      if ("PREV".equals(action)) {
+                          index = (index - 1 + notes.length) % notes.length;
+                      } else {
+                          index = (index + 1) % notes.length;
+                      }
+
+                      p.edit().putInt("widget_index", index).apply();
+                      updateAll(c);
+                  }
+              }
+          }
+          EOF
       - name: Build APK
         run: gradle assembleDebug
 
